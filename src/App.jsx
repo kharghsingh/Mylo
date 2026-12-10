@@ -39,6 +39,7 @@ export default function App() {
   const [input, setInput] = useState('');
   const [active, setActive] = useState('Chat');
   const [listening, setListening] = useState(false);
+  const [thinking, setThinking] = useState(false);
   const [dark, setDark] = useState(true);
   const [showMemory, setShowMemory] = useState(false);
   const [notice, setNotice] = useState('Prototype mode · Your data stays in this browser');
@@ -48,12 +49,43 @@ export default function App() {
   useEffect(() => { localStorage.setItem('mylo-messages', JSON.stringify(messages)); bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { localStorage.setItem('mylo-memory', JSON.stringify(memory)); }, [memory]);
 
-  function send(text = input) {
+  async function send(text = input) {
     const value = text.trim();
-    if (!value) return;
-    const next = [...messages, { role: 'user', text: value }];
-    setMessages([...next, { role: 'assistant', text: answerFor(value, memory) }]);
+    if (!value || thinking) return;
+
+    const userMessage = { role: 'user', text: value };
+    const history = messages.slice(-12);
+
+    setMessages(current => [...current, userMessage]);
     setInput('');
+    setThinking(true);
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: value,
+          history,
+          memory
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'AI request failed.');
+
+      setMessages(current => [...current, {
+        role: 'assistant',
+        text: data.reply
+      }]);
+    } catch (error) {
+      setMessages(current => [...current, {
+        role: 'assistant',
+        text: 'Sorry, I could not connect right now. ' + error.message
+      }]);
+    } finally {
+      setThinking(false);
+    }
   }
 
   function startVoice() {
@@ -118,7 +150,7 @@ export default function App() {
             <div className="welcome"><div className="orb"><div className="orb-core"><AudioLines size={30}/></div></div><div className="eyebrow">A LITTLE MORE HUMAN</div><h1>Your day, with<br/><span>Mylo by your side.</span></h1><p>A thoughtful space to talk things through, capture ideas, and make sense of your day.</p></div>
             <div className="messages">{messages.map((m,i)=><div className={'message '+m.role} key={i}><div className="message-avatar">{m.role==='assistant'?'m':'Y'}</div><div className="bubble"><div className="message-name">{m.role==='assistant'?'Mylo':'You'}</div><div className="message-text">{m.text}</div>{m.role==='assistant' && <button className="speak" onClick={()=>speak(m.text)}><Volume2 size={14}/> Listen</button>}</div></div>)}<div ref={bottomRef}/></div>
             {messages.length === 1 && <div className="quick-prompts">{quickPrompts.map(p=><button className="prompt-card" key={p.title} onClick={()=>send(p.prompt)}><span>{p.icon}</span><b>{p.title}</b><small>{p.prompt}</small></button>)}</div>}
-            <div className="composer"><div className="composer-tools"><span><Sparkles size={14}/> Ask Mylo anything</span><span className="local-tag"><ShieldCheck size={13}/> Local demo</span></div><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Message Mylo..." rows={2}/><div className="composer-actions"><button className={listening?'mic-button listening':'mic-button'} onClick={startVoice} title="Voice input"><Mic size={17}/></button><button className="send-button" onClick={()=>send()} disabled={!input.trim()}><ArrowUp size={18}/></button></div></div>
+            <div className="composer"><div className="composer-tools"><span><Sparkles size={14}/> {thinking ? 'Mylo is thinking...' : 'Ask Mylo anything'}</span><span className="local-tag"><ShieldCheck size={13}/> Local demo</span></div><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Message Mylo..." rows={2}/><div className="composer-actions"><button className={listening?'mic-button listening':'mic-button'} onClick={startVoice} title="Voice input"><Mic size={17}/></button><button className="send-button" onClick={()=>send()} disabled={!input.trim() || thinking}><ArrowUp size={18}/></button></div></div>
             <div className="disclaimer">{notice} · Mylo preview can make mistakes.</div>
           </section>
         )}
