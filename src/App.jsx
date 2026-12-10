@@ -78,6 +78,35 @@ export default function App() {
         role: 'assistant',
         text: data.reply
       }]);
+
+      try {
+        const memoryResponse = await fetch('/api/memory/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: value })
+        });
+
+        if (memoryResponse.ok) {
+          const memoryData = await memoryResponse.json();
+
+          if (Array.isArray(memoryData.memories) && memoryData.memories.length) {
+            setMemory(current => {
+              const existing = new Set(current.map(item => item.text.toLowerCase()));
+              const additions = memoryData.memories
+                .filter(item => !existing.has(item.toLowerCase()))
+                .map(item => ({ id: Date.now() + Math.random(), text: item }));
+
+              if (additions.length) {
+                setNotice('New information saved to Mylo Memory');
+              }
+
+              return [...current, ...additions];
+            });
+          }
+        }
+      } catch (memoryError) {
+        console.error('Automatic memory error:', memoryError);
+      }
     } catch (error) {
       setMessages(current => [...current, {
         role: 'assistant',
